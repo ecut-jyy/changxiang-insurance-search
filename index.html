@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>清关单据 · 保险单查询导出</title>
+<script src="jszip.min.js"></script>
+<script src="templates.js"></script>
+<style>
+  :root { --blue:#1f5fa8; --blue2:#2d74c4; --bg:#f3f6fa; --line:#d6e0ec; --text:#203040; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Microsoft YaHei",Segoe UI,sans-serif; background:var(--bg); color:var(--text); font-size:14px; }
+  header { background:linear-gradient(90deg,var(--blue),var(--blue2)); color:#fff; padding:12px 24px; display:flex; align-items:center; justify-content:space-between; }
+  header h1 { margin:0; font-size:19px; font-weight:600; }
+  header .sub { font-size:12px; opacity:.85; }
+  .wrap { max-width:1500px; margin:14px auto; padding:0 16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:6px; margin-bottom:12px; box-shadow:0 1px 3px rgba(0,0,0,.04); }
+  .card h2 { margin:0; padding:10px 14px; font-size:15px; background:#eaf1f9; border-bottom:1px solid var(--line); color:var(--blue); }
+  .toolbar { padding:12px 14px; display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+  .field { display:flex; flex-direction:column; gap:4px; }
+  .field label { font-size:12px; color:#63748a; }
+  input, select { height:32px; border:1px solid #b9c8d9; border-radius:4px; padding:0 8px; font-size:13px; background:#fff; }
+  input:focus, select:focus { outline:none; border-color:var(--blue2); box-shadow:0 0 0 2px rgba(45,116,196,.15); }
+  button { height:32px; padding:0 16px; border:none; border-radius:4px; background:var(--blue); color:#fff; cursor:pointer; font-size:13px; }
+  button:hover { background:var(--blue2); }
+  button.ghost { background:#e8eef6; color:var(--blue); border:1px solid #c3d3e6; }
+  button.ghost:hover { background:#dce8f5; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .hint { color:#8593a5; font-size:12px; margin-left:auto; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; white-space:nowrap; font-size:12px; }
+  th { background:#f0f5fb; color:#415670; position:sticky; top:0; }
+  tbody tr:hover { background:#f7fbff; cursor:pointer; }
+  tbody tr.sel { background:#e3f0ff; }
+  .tablebox { max-height:430px; overflow:auto; }
+  .status { padding:8px 14px; color:#63748a; font-size:12px; border-top:1px solid var(--line); }
+  .detail { padding:12px 14px; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px 18px; }
+  .detail div { border-bottom:1px dashed #e2e9f2; padding-bottom:4px; min-width:0; }
+  .detail span { display:block; color:#8493a6; font-size:12px; }
+  .detail b { font-weight:500; word-break:break-all; }
+  .actions { padding:10px 14px; display:flex; gap:10px; align-items:center; }
+  .loading { color:#8593a5; padding:20px; text-align:center; }
+  @media (max-width:900px){ .detail{grid-template-columns:repeat(2,1fr);} }
+</style>
+</head>
+<body>
+<header>
+  <h1>清关单据 · 保险单查询导出</h1>
+  <div class="sub">模拟畅想系统「单证管理 → 清关单据 → 高级查询 → 保险单」</div>
+</header>
+
+<div class="wrap">
+  <div class="card">
+    <h2>查询条件</h2>
+    <div class="toolbar">
+      <div class="field"><label>数据库</label><select id="company" style="min-width:120px"></select></div>
+      <div class="field"><label>发票号码</label><input id="fInvoice" style="width:130px"></div>
+      <div class="field"><label>业务员</label><input id="fSalesman" style="width:90px"></div>
+      <div class="field"><label>客户名称</label><input id="fCustomer" style="width:130px"></div>
+      <div class="field"><label>出货日期起</label><input id="fDate1" type="date" style="width:130px"></div>
+      <div class="field"><label>出货日期止</label><input id="fDate2" type="date" style="width:130px"></div>
+      <div class="field"><label>目的口岸</label><input id="fDest" style="width:110px"></div>
+      <div class="field"><label>单证员</label><input id="fStaff" style="width:90px"></div>
+      <div class="field"><label>结汇方式</label><input id="fPayment" style="width:100px"></div>
+      <button id="btnSearch">查询</button>
+      <button id="btnReset" class="ghost">重置</button>
+      <span class="hint" id="hint">正在加载数据…</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>查询结果</h2>
+    <div class="tablebox">
+      <table>
+        <thead><tr>
+          <th style="width:36px">#</th><th>发票号码</th><th>业务员</th><th>出货日期</th>
+          <th>客户名称</th><th>客户编号</th><th>外销币种</th><th>目的口岸</th>
+          <th>单证员</th><th>结汇方式</th><th>运输方式</th><th style="width:90px">操作</th>
+        </tr></thead>
+        <tbody id="rows"><tr><td colspan="12" class="loading">请选择数据库并查询</td></tr></tbody>
+      </table>
+    </div>
+    <div class="status" id="status"></div>
+  </div>
+
+  <div class="card" id="detailCard" style="display:none">
+    <h2>清关单据明细</h2>
+    <div class="detail" id="detail"></div>
+    <div class="actions">
+      <button id="btnExport">导出保险单 Word</button>
+      <button id="btnExportCsv" class="ghost">导出当前结果 CSV</button>
+      <span id="exportMsg" class="hint"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+const IDX = { invoice:4, staff:2, amount:7, marks:8, cartons:9, goods:10,
+  insured:11, vessel:12, date:13, loading:14, destEn:15, dest:16, currency:17,
+  recid:18, salesman:19, customer:20, custno:21, payment:22, shipment:23, ins:24, term:25 };
+let DATA = { columns:[], rows:[] }, filtered = [], selected = null, currentCompany = '';
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function xmlEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c])); }
+
+fetch('data/index.json').then(r=>r.json()).then(list=>{
+  const sel = document.getElementById('company');
+  list.forEach(x=>{ const o=document.createElement('option'); o.value=x.name; o.textContent=x.name+' ('+x.rows.toLocaleString()+')'; sel.appendChild(o); });
+  if(list.length) loadCompany(list[0].name);
+}).catch(e=>{ document.getElementById('hint').textContent='加载失败：'+e.message; });
+
+function loadCompany(name){
+  currentCompany = name;
+  document.getElementById('hint').textContent = '正在加载 '+name+' …';
+  fetch('data/'+encodeURIComponent(name)+'.json').then(r=>r.json()).then(d=>{
+    DATA = d; filtered = []; selected = null;
+    document.getElementById('detailCard').style.display='none';
+    document.getElementById('hint').textContent = '共 '+d.rows.length.toLocaleString()+' 条清关单据';
+    doSearch();
+  }).catch(e=>{ document.getElementById('hint').textContent='加载失败：'+e.message; });
+}
+
+function doSearch(){
+  const q = {
+    invoice:document.getElementById('fInvoice').value.trim().toLowerCase(),
+    salesman:document.getElementById('fSalesman').value.trim().toLowerCase(),
+    customer:document.getElementById('fCustomer').value.trim().toLowerCase(),
+    d1:document.getElementById('fDate1').value, d2:document.getElementById('fDate2').value,
+    dest:document.getElementById('fDest').value.trim().toLowerCase(),
+    staff:document.getElementById('fStaff').value.trim().toLowerCase(),
+    payment:document.getElementById('fPayment').value.trim().toLowerCase()
+  };
+  filtered = DATA.rows.filter(r=>{
+    if(q.invoice && !String(r[IDX.invoice]).toLowerCase().includes(q.invoice)) return false;
+    if(q.salesman && !String(r[IDX.salesman]).toLowerCase().includes(q.salesman)) return false;
+    if(q.customer && !String(r[IDX.customer]).toLowerCase().includes(q.customer)) return false;
+    const d = String(r[IDX.date]||'').slice(0,10);
+    if(q.d1 && d < q.d1) return false;
+    if(q.d2 && d > q.d2) return false;
+    if(q.dest && !String(r[IDX.dest]).toLowerCase().includes(q.dest)) return false;
+    if(q.staff && !String(r[IDX.staff]).toLowerCase().includes(q.staff)) return false;
+    if(q.payment && !String(r[IDX.payment]).toLowerCase().includes(q.payment)) return false;
+    return true;
+  });
+  renderRows();
+}
+
+function renderRows(){
+  const tb = document.getElementById('rows');
+  document.getElementById('status').textContent = '找到 '+filtered.length.toLocaleString()+' 条；表格显示前 200 条，点击行查看明细并导出。';
+  if(!filtered.length){ tb.innerHTML='<tr><td colspan="12" class="loading">没有符合条件的记录</td></tr>'; return; }
+  tb.innerHTML = filtered.slice(0,200).map((r,i)=>'<tr data-i="'+i+'">'+
+    '<td>'+(i+1)+'</td><td>'+esc(r[IDX.invoice])+'</td><td>'+esc(r[IDX.salesman])+'</td>'+
+    '<td>'+esc(r[IDX.date])+'</td><td>'+esc(r[IDX.customer])+'</td><td>'+esc(r[IDX.custno])+'</td>'+
+    '<td>'+esc(r[IDX.currency])+'</td><td>'+esc(r[IDX.dest])+'</td><td>'+esc(r[IDX.staff])+'</td>'+
+    '<td>'+esc(r[IDX.payment])+'</td><td>'+esc(r[IDX.shipment])+'</td>'+
+    '<td><button class="ghost exp" data-i="'+i+'">保险单</button></td></tr>').join('');
+  tb.querySelectorAll('tr').forEach(tr=>tr.onclick=()=>showDetail(parseInt(tr.dataset.i)));
+  tb.querySelectorAll('button.exp').forEach(b=>b.onclick=e=>{ e.stopPropagation(); showDetail(parseInt(b.dataset.i)); exportWord(); });
+}
+
+function showDetail(i){
+  selected = filtered[i];
+  document.querySelectorAll('#rows tr').forEach(t=>t.classList.remove('sel'));
+  const tr = document.querySelector('#rows tr[data-i="'+i+'"]'); if(tr) tr.classList.add('sel');
+  const cols = DATA.columns;
+  const show = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,19,20,21,22,23,25];
+  document.getElementById('detail').innerHTML = show.map(k=>'<div><span>'+esc(cols[k])+'</span><b>'+esc(selected[k])+'</b></div>').join('');
+  document.getElementById('detailCard').style.display='block';
+  document.getElementById('exportMsg').textContent='';
+}
+
+async function exportWord(){
+  if(!selected){ alert('请先选择一条清关单据'); return; }
+  const btn = document.getElementById('btnExport'); btn.disabled=true;
+  const msg = document.getElementById('exportMsg'); msg.textContent='正在生成 Word…';
+  try{
+    const b64 = window.TEMPLATES[currentCompany];
+    if(!b64) throw new Error('缺少该公司的保险单模板');
+    const zip = await JSZip.loadAsync(b64, {base64:true});
+    const part = zip.file('word/document.xml');
+    let xml = await part.async('string');
+    const vals = selected.slice(0,18);
+    for(const v of vals){
+      const p = xml.indexOf('%%'); if(p<0) break;
+      xml = xml.slice(0,p) + xmlEsc(v) + xml.slice(p+2);
+    }
+    zip.file('word/document.xml', xml);
+    const blob = await zip.generateAsync({type:'blob', compression:'DEFLATE'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '保险单_'+String(selected[IDX.invoice]||'').replace(/[\\/:*?"<>|]/g,'_')+'.docx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 3000);
+    msg.textContent='已生成：'+a.download;
+  }catch(e){ msg.textContent='生成失败：'+e.message; }
+  finally{ btn.disabled=false; }
+}
+
+function exportCsv(){
+  const cols = DATA.columns;
+  const lines = [cols.join(',')].concat(filtered.map(r=>r.map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(',')));
+  const blob = new Blob(['\ufeff'+lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=currentCompany+'_清关单据保险单取数.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+document.getElementById('company').onchange = e=>loadCompany(e.target.value);
+document.getElementById('btnSearch').onclick = doSearch;
+document.getElementById('btnReset').onclick = ()=>{
+  ['fInvoice','fSalesman','fCustomer','fDate1','fDate2','fDest','fStaff','fPayment'].forEach(id=>document.getElementById(id).value='');
+  doSearch();
+};
+document.getElementById('btnExport').onclick = exportWord;
+document.getElementById('btnExportCsv').onclick = exportCsv;
+</script>
+</body>
+</html>
