@@ -13,6 +13,14 @@
   header { background:linear-gradient(90deg,var(--blue),var(--blue2)); color:#fff; padding:12px 24px; display:flex; align-items:center; justify-content:space-between; }
   header h1 { margin:0; font-size:19px; font-weight:600; }
   header .sub { font-size:12px; opacity:.85; }
+  .tab { background:rgba(255,255,255,.15); color:#fff; border:1px solid rgba(255,255,255,.35); height:30px; padding:0 14px; margin-left:6px; }
+  .tab:hover { background:rgba(255,255,255,.25); }
+  .tab.active { background:#fff; color:var(--blue); border-color:#fff; font-weight:600; }
+  .seals { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:14px; padding:14px; }
+  .sealcard { border:1px solid var(--line); border-radius:6px; background:#fff; text-align:center; padding:10px; }
+  .sealcard img { max-width:100%; max-height:220px; object-fit:contain; background:#fafafa; }
+  .sealcard div { margin-top:8px; font-size:12px; color:#415670; word-break:break-all; }
+  .sealcard small { color:#8493a6; }
   .wrap { max-width:1500px; margin:14px auto; padding:0 16px; }
   .card { background:#fff; border:1px solid var(--line); border-radius:6px; margin-bottom:12px; box-shadow:0 1px 3px rgba(0,0,0,.04); }
   .card h2 { margin:0; padding:10px 14px; font-size:15px; background:#eaf1f9; border-bottom:1px solid var(--line); color:var(--blue); }
@@ -45,11 +53,14 @@
 </head>
 <body>
 <header>
-  <h1>清关单据 · 保险单查询导出</h1>
-  <div class="sub">模拟畅想系统「单证管理 → 清关单据 → 高级查询 → 保险单」</div>
+  <h1>清关单据 · 保险单与章样查询</h1>
+  <div class="sub">
+    <button id="tabInsurance" class="tab active">保险单查询</button>
+    <button id="tabSeal" class="tab">公司章样查询</button>
+  </div>
 </header>
 
-<div class="wrap">
+<div class="wrap" id="insurancePage">
   <div class="card">
     <h2>查询条件</h2>
     <div class="toolbar">
@@ -94,6 +105,22 @@
   </div>
 </div>
 
+<div class="wrap" id="sealPage" style="display:none">
+  <div class="card">
+    <h2>公司章样查询</h2>
+    <div class="toolbar">
+      <div class="field"><label>数据库</label><select id="sealCompany" style="min-width:120px"></select></div>
+      <div class="field"><label>章样名称包含</label><input id="sealKey" style="width:220px" placeholder="如：合同章 / 优达 / 报关"></div>
+      <button id="sealSearch">查询章样</button>
+      <span class="hint" id="sealHint">章样来自 SealLibrary、报关单据 SealPic、图章管理附件</span>
+    </div>
+  </div>
+  <div class="card">
+    <h2>章样图片</h2>
+    <div class="seals" id="sealResults"><div class="loading">请选择数据库并查询</div></div>
+  </div>
+</div>
+
 <script>
 const IDX = { invoice:4, staff:2, amount:7, marks:8, cartons:9, goods:10,
   insured:11, vessel:12, date:13, loading:14, destEn:15, dest:16, currency:17,
@@ -103,11 +130,16 @@ let DATA = { columns:[], rows:[] }, filtered = [], selected = null, currentCompa
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function xmlEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c])); }
 
+let SEALS = [];
 fetch('data/index.json').then(r=>r.json()).then(list=>{
-  const sel = document.getElementById('company');
-  list.forEach(x=>{ const o=document.createElement('option'); o.value=x.name; o.textContent=x.name+' ('+x.rows.toLocaleString()+')'; sel.appendChild(o); });
+  const sel = document.getElementById('company'), ssel = document.getElementById('sealCompany');
+  list.forEach(x=>{
+    const o=document.createElement('option'); o.value=x.name; o.textContent=x.name+' ('+x.rows.toLocaleString()+')'; sel.appendChild(o);
+    const o2=document.createElement('option'); o2.value=x.name; o2.textContent=x.name; ssel.appendChild(o2);
+  });
   if(list.length) loadCompany(list[0].name);
 }).catch(e=>{ document.getElementById('hint').textContent='加载失败：'+e.message; });
+fetch('data/seals.json').then(r=>r.json()).then(d=>{ SEALS=d; }).catch(e=>{ document.getElementById('sealHint').textContent='章样数据加载失败：'+e.message; });
 
 function loadCompany(name){
   currentCompany = name;
@@ -213,6 +245,43 @@ document.getElementById('btnReset').onclick = ()=>{
 };
 document.getElementById('btnExport').onclick = exportWord;
 document.getElementById('btnExportCsv').onclick = exportCsv;
+
+function doSealSearch(){
+  const company = document.getElementById('sealCompany').value;
+  const key = document.getElementById('sealKey').value.trim().toLowerCase();
+  const box = document.getElementById('sealResults');
+  if(!SEALS.length){ box.innerHTML='<div class="loading">章样数据尚未加载完成</div>'; return; }
+  const group = SEALS.find(x=>x.company===company);
+  const items = (group ? group.items : []).filter(x=>!key || x.name.toLowerCase().includes(key) || x.source.toLowerCase().includes(key));
+  document.getElementById('sealHint').textContent = '找到 '+items.length+' 张章样';
+  if(!items.length){ box.innerHTML='<div class="loading">没有找到符合条件的章样</div>'; return; }
+  box.innerHTML = items.map((x,i)=>{
+    const src = 'data:'+mime(x.ext)+';base64,'+x.data;
+    return '<div class="sealcard"><img src="'+src+'" alt="'+esc(x.name)+'">'+
+      '<div><b>'+esc(x.name||'未命名')+'</b><br><small>'+esc(x.source)+'</small></div>'+
+      '<a href="'+src+'" download="'+esc(x.name||'章样')+'.'+esc(x.ext)+'">下载</a></div>';
+  }).join('');
+}
+function mime(ext){
+  return ({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',bmp:'image/bmp',gif:'image/gif'}[ext]||'image/png');
+}
+document.getElementById('sealSearch').onclick = doSealSearch;
+document.getElementById('sealKey').onkeydown = e=>{ if(e.key==='Enter') doSealSearch(); };
+document.getElementById('sealCompany').onchange = doSealSearch;
+document.getElementById('tabInsurance').onclick = ()=>{
+  document.getElementById('insurancePage').style.display='block';
+  document.getElementById('sealPage').style.display='none';
+  document.getElementById('tabInsurance').classList.add('active');
+  document.getElementById('tabSeal').classList.remove('active');
+};
+document.getElementById('tabSeal').onclick = ()=>{
+  document.getElementById('insurancePage').style.display='none';
+  document.getElementById('sealPage').style.display='block';
+  document.getElementById('tabSeal').classList.add('active');
+  document.getElementById('tabInsurance').classList.remove('active');
+  if(!document.getElementById('sealCompany').value && SEALS.length) document.getElementById('sealCompany').value = SEALS[0].company;
+  doSealSearch();
+};
 </script>
 </body>
 </html>
