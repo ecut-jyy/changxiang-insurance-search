@@ -202,6 +202,65 @@ function showDetail(i){
   document.getElementById('exportMsg').textContent='';
 }
 
+function normSeal(s){
+  return String(s==null?'':s).toLowerCase()
+    .replace(/有限公司|有限责任公司|股份|公司|co\.,limited|co\.,ltd|co\., ltd|ltd\.|inc\.|\s|\u3000|,|\.|\(|\)/g,'');
+}
+function findSealByName(name){
+  if(!name || !SEALS.length) return null;
+  const key = normSeal(name);
+  if(!key) return null;
+  for(const g of SEALS){
+    for(const it of g.items){
+      const n = normSeal(it.name);
+      if(n && (key===n || key.includes(n) || n.includes(key))) return it;
+    }
+  }
+  return null;
+}
+
+async function addStamp(zip, seal){
+  const relsName = 'word/_rels/document.xml.rels';
+  let rels = await zip.file(relsName).async('string');
+  const ids = [...rels.matchAll(/Id="rId(\d+)"/g)].map(m=>parseInt(m[1]));
+  const rid = 'rId' + (Math.max(0,...ids)+1);
+  rels = rels.replace('</Relationships>',
+    '<Relationship Id="'+rid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/sealstamp.png"/></Relationships>');
+  zip.file(relsName, rels);
+  zip.file('word/media/sealstamp.png', seal.data, {base64:true});
+
+  const ctName = '[Content_Types].xml';
+  let ct = await zip.file(ctName).async('string');
+  if(!ct.includes('Extension="png"')){
+    ct = ct.replace('</Types>', '<Default Extension="png" ContentType="image/png"/></Types>');
+    zip.file(ctName, ct);
+  }
+
+  const docName = 'word/document.xml';
+  let xml = await zip.file(docName).async('string');
+  const pos = xml.indexOf('投保人签字');
+  if(pos < 0) return false;
+  const pEnd = xml.indexOf('</w:p>', pos);
+  if(pEnd < 0) return false;
+  const cx = 1651000, cy = 723900;
+  const drawing = '<w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:drawing>'+
+    '<wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '+
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '+
+    'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" '+
+    'distT="0" distB="0" distL="0" distR="0">'+
+    '<wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:effectExtent l="0" t="0" r="0" b="0"/>'+
+    '<wp:docPr id="999" name="自动盖章"/><wp:cNvGraphicFramePr/>'+
+    '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'+
+    '<pic:pic><pic:nvPicPr><pic:cNvPr id="999" name="sealstamp.png"/><pic:cNvPicPr/></pic:nvPicPr>'+
+    '<pic:blipFill><a:blip r:embed="'+rid+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'+
+    '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm>'+
+    '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>'+
+    '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+  xml = xml.slice(0, pEnd) + drawing + xml.slice(pEnd);
+  zip.file(docName, xml);
+  return true;
+}
+
 async function exportWord(){
   if(!selected){ alert('请先选择一条清关单据'); return; }
   const btn = document.getElementById('btnExport'); btn.disabled=true;
@@ -218,13 +277,16 @@ async function exportWord(){
       xml = xml.slice(0,p) + xmlEsc(v) + xml.slice(p+2);
     }
     zip.file('word/document.xml', xml);
+    const seal = findSealByName(selected[0]) || findSealByName(selected[IDX.customer]);
+    let stamped = false;
+    if(seal){ stamped = await addStamp(zip, seal); }
     const blob = await zip.generateAsync({type:'blob', compression:'DEFLATE'});
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = '保险单_'+String(selected[IDX.invoice]||'').replace(/[\\/:*?"<>|]/g,'_')+'.docx';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href), 3000);
-    msg.textContent='已生成：'+a.download;
+    msg.textContent = stamped ? ('已生成并盖章：'+a.download) : ('已生成（未找到对应章样，未盖章）：'+a.download);
   }catch(e){ msg.textContent='生成失败：'+e.message; }
   finally{ btn.disabled=false; }
 }
