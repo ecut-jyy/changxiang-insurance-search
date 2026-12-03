@@ -209,7 +209,19 @@ function normSeal(s){
 function defaultSeal(){
   for(const g of SEALS){
     for(const it of g.items){
-      if(it.name === '外销合同专用章') return it;
+      if(it.name === '义乌市利拉服饰有限公司') return it;
+    }
+  }
+  return null;
+}
+function findSignatureSeal(name){
+  const s = String(name||'').toLowerCase();
+  const want = s.includes('优讯') || s.includes('union chance') ? '外销合同专用章'
+             : s.includes('利拉') || s.includes('lilla') ? '义乌市利拉服饰有限公司' : '';
+  if(!want) return null;
+  for(const g of SEALS){
+    for(const it of g.items){
+      if(it.name === want) return it;
     }
   }
   return null;
@@ -249,7 +261,7 @@ async function addStamp(zip, seal){
 
   const docName = 'word/document.xml';
   let xml = await zip.file(docName).async('string');
-  const pos = xml.indexOf('投保人签字');
+  const pos = xml.indexOf('免赔Deductible');
   if(pos < 0) return false;
   const pEnd = xml.indexOf('</w:p>', pos);
   if(pEnd < 0) return false;
@@ -288,7 +300,7 @@ async function exportWord(){
       xml = xml.slice(0,p) + xmlEsc(v) + xml.slice(p+2);
     }
     zip.file('word/document.xml', xml);
-    const seal = defaultSeal() || findSealByName(selected[0]) || findSealByName(selected[IDX.customer]);
+    const seal = findSignatureSeal(selected[0]) || findSignatureSeal(selected[IDX.customer]) || defaultSeal();
     let stamped = false;
     if(seal){ stamped = await addStamp(zip, seal); }
     const blob = await zip.generateAsync({type:'blob', compression:'DEFLATE'});
