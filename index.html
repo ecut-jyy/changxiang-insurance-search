@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>清关单据 · 保险单查询导出</title>
 <script src="jszip.min.js"></script>
+<script src="docx-preview.min.js"></script>
+<script src="html2pdf.bundle.min.js"></script>
 <script src="templates.js"></script>
 <style>
   :root { --blue:#1f5fa8; --blue2:#2d74c4; --bg:#f3f6fa; --line:#d6e0ec; --text:#203040; }
@@ -99,6 +101,7 @@
     <div class="detail" id="detail"></div>
     <div class="actions">
       <button id="btnExport">导出保险单 Word</button>
+      <button id="btnPdf">导出保险单 PDF</button>
       <button id="btnExportCsv" class="ghost">导出当前结果 CSV</button>
       <span id="exportMsg" class="hint"></span>
     </div>
@@ -265,7 +268,7 @@ async function addStamp(zip, seal){
   if(pos < 0) return false;
   const pEnd = xml.indexOf('</w:p>', pos);
   if(pEnd < 0) return false;
-  const cx = 1651000, cy = 723900;
+  const cx = 1050000, cy = 460000;
   const drawing = '<w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:drawing>'+
     '<wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '+
     'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '+
@@ -284,33 +287,63 @@ async function addStamp(zip, seal){
   return true;
 }
 
+async function buildStampedDocx(){
+  const b64 = window.TEMPLATES[currentCompany];
+  if(!b64) throw new Error('缺少该公司的保险单模板');
+  const zip = await JSZip.loadAsync(b64, {base64:true});
+  const part = zip.file('word/document.xml');
+  let xml = await part.async('string');
+  const vals = selected.slice(0,18);
+  for(const v of vals){
+    const p = xml.indexOf('%%'); if(p<0) break;
+    xml = xml.slice(0,p) + xmlEsc(v) + xml.slice(p+2);
+  }
+  zip.file('word/document.xml', xml);
+  const seal = findSignatureSeal(selected[0]) || findSignatureSeal(selected[IDX.customer]) || defaultSeal();
+  let stamped = false;
+  if(seal){ stamped = await addStamp(zip, seal); }
+  const blob = await zip.generateAsync({type:'blob', compression:'DEFLATE'});
+  return {blob, stamped};
+}
+function exportBaseName(){
+  return '保险单_'+String(selected[IDX.invoice]||'').replace(/[\\/:*?"<>|]/g,'_');
+}
 async function exportWord(){
   if(!selected){ alert('请先选择一条清关单据'); return; }
   const btn = document.getElementById('btnExport'); btn.disabled=true;
   const msg = document.getElementById('exportMsg'); msg.textContent='正在生成 Word…';
   try{
-    const b64 = window.TEMPLATES[currentCompany];
-    if(!b64) throw new Error('缺少该公司的保险单模板');
-    const zip = await JSZip.loadAsync(b64, {base64:true});
-    const part = zip.file('word/document.xml');
-    let xml = await part.async('string');
-    const vals = selected.slice(0,18);
-    for(const v of vals){
-      const p = xml.indexOf('%%'); if(p<0) break;
-      xml = xml.slice(0,p) + xmlEsc(v) + xml.slice(p+2);
-    }
-    zip.file('word/document.xml', xml);
-    const seal = findSignatureSeal(selected[0]) || findSignatureSeal(selected[IDX.customer]) || defaultSeal();
-    let stamped = false;
-    if(seal){ stamped = await addStamp(zip, seal); }
-    const blob = await zip.generateAsync({type:'blob', compression:'DEFLATE'});
+    const {blob, stamped} = await buildStampedDocx();
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = '保险单_'+String(selected[IDX.invoice]||'').replace(/[\\/:*?"<>|]/g,'_')+'.docx';
+    a.download = exportBaseName()+'.docx';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href), 3000);
     msg.textContent = stamped ? ('已生成并盖章：'+a.download) : ('已生成（未找到对应章样，未盖章）：'+a.download);
   }catch(e){ msg.textContent='生成失败：'+e.message; }
+  finally{ btn.disabled=false; }
+}
+async function exportPdf(){
+  if(!selected){ alert('请先选择一条清关单据'); return; }
+  const btn = document.getElementById('btnPdf'); btn.disabled=true;
+  const msg = document.getElementById('exportMsg'); msg.textContent='正在生成 PDF…';
+  try{
+    const {blob, stamped} = await buildStampedDocx();
+    const buf = await blob.arrayBuffer();
+    const box = document.createElement('div');
+    box.style.cssText='position:absolute;left:0;top:0;width:794px;background:#fff;font-family:SimSun,serif;font-size:12px;z-index:-1000;';
+    document.body.appendChild(box);
+    await docx.renderAsync(buf, box, null, {className:'docx-pdf'});
+    const styles = Array.from(document.querySelectorAll('style')).map(s=>s.outerHTML).join('');
+    const html = styles + '<div style="width:794px;background:#fff">' + box.innerHTML + '</div>';
+    await html2pdf().set({
+      margin:0, filename:exportBaseName()+'.pdf',
+      image:{type:'jpeg'}, html2canvas:{scale:2,useCORS:true},
+      jsPDF:{unit:'pt', format:'a4', orientation:'portrait'}
+    }).from(html).save();
+    box.remove();
+    msg.textContent = stamped ? ('已生成并盖章：'+exportBaseName()+'.pdf') : ('已生成（未盖章）：'+exportBaseName()+'.pdf');
+  }catch(e){ msg.textContent='PDF 生成失败：'+e.message; }
   finally{ btn.disabled=false; }
 }
 
@@ -329,6 +362,7 @@ document.getElementById('btnReset').onclick = ()=>{
   doSearch();
 };
 document.getElementById('btnExport').onclick = exportWord;
+document.getElementById('btnPdf').onclick = exportPdf;
 document.getElementById('btnExportCsv').onclick = exportCsv;
 
 function doSealSearch(){
