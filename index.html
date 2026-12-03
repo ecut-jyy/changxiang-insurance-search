@@ -206,6 +206,14 @@ function normSeal(s){
   return String(s==null?'':s).toLowerCase()
     .replace(/有限公司|有限责任公司|股份|公司|co\.,limited|co\.,ltd|co\., ltd|ltd\.|inc\.|\s|\u3000|,|\.|\(|\)/g,'');
 }
+function defaultSeal(){
+  for(const g of SEALS){
+    for(const it of g.items){
+      if(it.name === '外销合同专用章') return it;
+    }
+  }
+  return null;
+}
 function findSealByName(name){
   if(!name || !SEALS.length) return null;
   const key = normSeal(name);
@@ -280,7 +288,7 @@ async function exportWord(){
       xml = xml.slice(0,p) + xmlEsc(v) + xml.slice(p+2);
     }
     zip.file('word/document.xml', xml);
-    const seal = findSealByName(selected[0]) || findSealByName(selected[IDX.customer]);
+    const seal = defaultSeal() || findSealByName(selected[0]) || findSealByName(selected[IDX.customer]);
     let stamped = false;
     if(seal){ stamped = await addStamp(zip, seal); }
     const blob = await zip.generateAsync({type:'blob', compression:'DEFLATE'});
