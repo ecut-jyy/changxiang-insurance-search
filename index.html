@@ -211,10 +211,13 @@ function findSealByName(name){
   const key = normSeal(name);
   if(!key) return null;
   for(const g of SEALS){
-    for(const it of g.items){
-      const n = normSeal(it.name);
+  for(const it of g.items){
+    const names = [it.name].concat(it.aliases||[]);
+    for(const raw of names){
+      const n = normSeal(raw);
       if(n && (key===n || key.includes(n) || n.includes(key))) return it;
     }
+  }
   }
   return null;
 }
