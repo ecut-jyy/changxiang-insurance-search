@@ -62,6 +62,11 @@
   </div>
 </header>
 
+<div id="serviceBar" style="display:none;padding:9px 16px;font-size:13px;text-align:center;background:#fff3cd;color:#856404;border-bottom:1px solid #ffeeba">
+  <span id="serviceBarText">本机服务未启动，PDF 将无法使用 Word 高质量转换。</span>
+  <button id="btnServiceHint" class="ghost" style="margin-left:10px">如何启动？</button>
+</div>
+
 <div class="wrap" id="insurancePage">
   <div class="card">
     <h2>查询条件</h2>
@@ -136,6 +141,18 @@ function xmlEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'
 
 let SEALS = [];
 let lastPdf = null;
+let LOCAL_SERVICE = false;
+function checkService(){
+  return fetch('http://127.0.0.1:8765/api/status', {cache:'no-store'})
+    .then(r=>r.json()).then(j=>{ LOCAL_SERVICE = !!(j && j.ok); return LOCAL_SERVICE; })
+    .catch(()=>{ LOCAL_SERVICE = false; return false; })
+    .finally(()=>{
+      const bar=document.getElementById('serviceBar');
+      bar.style.display = LOCAL_SERVICE ? 'none' : 'block';
+    });
+}
+checkService();
+setInterval(checkService, 10000);
 fetch('data/index.json').then(r=>r.json()).then(list=>{
   const sel = document.getElementById('company'), ssel = document.getElementById('sealCompany');
   list.forEach(x=>{
@@ -364,45 +381,32 @@ function base64ToBlob(b64, type){
 async function exportPdf(){
   if(!selected){ alert('请先选择一条清关单据'); return; }
   const btn = document.getElementById('btnPdf'); btn.disabled=true;
-  const msg = document.getElementById('exportMsg'); msg.textContent='正在生成 PDF…';
+  const msg = document.getElementById('exportMsg');
+  // 必须先启动本机服务，保证 PDF 与 Word 排版一致
+  if(!LOCAL_SERVICE){
+    try{ await checkService(); }catch(e){}
+    if(!LOCAL_SERVICE){
+      msg.textContent='PDF 需要本机 Word 转换服务：请双击运行项目里的「启动归档服务.bat」，再点本按钮。';
+      alert('导出 PDF 前请先启动本机服务：\n\n双击项目目录里的「启动归档服务.bat」，保持窗口开着，然后再点「导出保险单 PDF」。\n\n（不启动服务时只能用「导出保险单 Word」，Word 排版本身是正常的。）');
+      btn.disabled=false;
+      return;
+    }
+  }
+  msg.textContent='正在用 Word 另存为 PDF…';
   try{
     const {blob, stamped} = await buildStampedDocx();
     const name = exportBaseName()+'.pdf';
-    let done = false;
-    try{
-      msg.textContent='正在用 Word 另存为 PDF…';
-      const docxB64 = await blobToBase64(blob);
-      const res = await fetch('http://127.0.0.1:8765/api/convert-pdf', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({name:exportBaseName()+'.docx', data:docxB64})
-      });
-      const j = await res.json();
-      if(j.ok && j.data){
-        lastPdf = base64ToBlob(j.data, 'application/pdf');
-        saveBlob(lastPdf, name);
-        done = true;
-      }
-    }catch(e){ /* 本机服务不可用，回退 */ }
-    if(!done){
-      msg.textContent='正在用网页方式生成 PDF…';
-      const buf = await blob.arrayBuffer();
-      const box = document.createElement('div');
-      box.style.cssText='position:absolute;left:0;top:0;width:794px;background:#fff;font-family:SimSun,serif;font-size:12px;z-index:-1000;';
-      document.body.appendChild(box);
-      await docx.renderAsync(buf, box, null, {className:'docx-pdf'});
-      const styles = Array.from(document.querySelectorAll('style')).map(s=>s.outerHTML).join('');
-      const html = styles + '<div style="width:794px;background:#fff">' + box.innerHTML + '</div>';
-      const pdf = await html2pdf().set({
-        margin:0, filename:name,
-        image:{type:'jpeg'}, html2canvas:{scale:2,useCORS:true},
-        jsPDF:{unit:'pt', format:'a4', orientation:'portrait'}
-      }).from(html).toPdf().get('pdf');
-      lastPdf = pdf.output('blob');
-      pdf.save(name);
-      box.remove();
-    }
+    const docxB64 = await blobToBase64(blob);
+    const res = await fetch('http://127.0.0.1:8765/api/convert-pdf', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({name:exportBaseName()+'.docx', data:docxB64})
+    });
+    const j = await res.json();
+    if(!j.ok || !j.data) throw new Error(j.error || 'Word 转换失败');
+    lastPdf = base64ToBlob(j.data, 'application/pdf');
+    saveBlob(lastPdf, name);
     msg.textContent = stamped ? ('已生成并盖章：'+name) : ('已生成（未盖章）：'+name);
-  }catch(e){ msg.textContent='PDF 生成失败：'+e.message; }
+  }catch(e){ msg.textContent='PDF 生成失败：'+e.message+'（请确认「启动归档服务.bat」正在运行）'; }
   finally{ btn.disabled=false; }
 }
 
@@ -438,6 +442,9 @@ document.getElementById('btnSearch').onclick = doSearch;
 document.getElementById('btnReset').onclick = ()=>{
   ['fInvoice','fSalesman','fCustomer','fDate1','fDate2','fDest','fStaff','fPayment'].forEach(id=>document.getElementById(id).value='');
   doSearch();
+};
+document.getElementById('btnServiceHint').onclick = ()=>{
+  alert('高质量 PDF 需要本机 Word 转换服务：\n\n1. 打开项目文件夹：d:\\畅想保险单导出盖章\n2. 双击「启动归档服务.bat」，保持窗口开着\n3. 回到本页，再点「导出保险单 PDF」\n\n服务运行后，本提示条会自动消失。');
 };
 document.getElementById('btnExport').onclick = exportWord;
 document.getElementById('btnPdf').onclick = exportPdf;
