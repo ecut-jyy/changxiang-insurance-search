@@ -473,7 +473,8 @@ async function archivePdf(){
     const base64 = await blobToBase64(lastPdf);
     const res = await fetch('http://127.0.0.1:8765/api/archive', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({name, data:base64, company:currentCompany, year:String(new Date().getFullYear())})
+      body: JSON.stringify({name, data:base64, company:currentCompany,
+        year:String(new Date().getFullYear()), date:String(selected[IDX.date]||'').slice(0,10)})
     });
     const j = await res.json();
     msg.textContent = j.ok ? ('已归档：'+j.target) : ('归档失败：'+(j.error||'未知错误'));
