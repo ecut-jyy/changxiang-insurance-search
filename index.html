@@ -118,8 +118,7 @@
   <div class="card">
     <h2>公司章样查询</h2>
     <div class="toolbar">
-      <div class="field"><label>数据库</label><select id="sealCompany" style="min-width:120px"></select></div>
-      <div class="field"><label>章样名称包含</label><input id="sealKey" style="width:220px" placeholder="如：合同章 / 优达 / 报关"></div>
+      <div class="field"><label>章样名称包含</label><input id="sealKey" style="width:260px" placeholder="如：合同章 / 优达 / 报关 / 签名章"></div>
       <button id="sealSearch">查询章样</button>
       <span class="hint" id="sealHint">章样来自业务模型图章文件夹（全部公司）</span>
     </div>
@@ -159,10 +158,9 @@ function checkService(){
 const serviceReady = checkService();
 setInterval(checkService, 10000);
 fetch('data/index.json').then(r=>r.json()).then(list=>{
-  const sel = document.getElementById('company'), ssel = document.getElementById('sealCompany');
+  const sel = document.getElementById('company');
   list.forEach(x=>{
     const o=document.createElement('option'); o.value=x.name; o.textContent=x.name; sel.appendChild(o);
-    const o2=document.createElement('option'); o2.value=x.name; o2.textContent=x.name; ssel.appendChild(o2);
   });
   if(list.length) serviceReady.then(()=>loadCompany(list[0].name));
 }).catch(e=>{ document.getElementById('hint').textContent='加载失败：'+e.message; });
@@ -506,12 +504,10 @@ document.getElementById('btnArchive').onclick = archivePdf;
 document.getElementById('btnExportCsv').onclick = exportCsv;
 
 function doSealSearch(){
-  const company = document.getElementById('sealCompany').value;
   const key = document.getElementById('sealKey').value.trim().toLowerCase();
   const box = document.getElementById('sealResults');
   if(!SEALS.length){ box.innerHTML='<div class="loading">章样数据尚未加载完成</div>'; return; }
-  const all = SEALS.find(x=>x.company==='全部公司');
-  let items = all ? all.items.slice() : [SEALS.find(x=>x.company===company)].filter(Boolean).flatMap(g=>g.items);
+  let items = SEALS.flatMap(g=>g.items);
   items = items.filter(x=>!key || x.name.toLowerCase().includes(key) || x.source.toLowerCase().includes(key)
     || String(x.company||'').toLowerCase().includes(key) || (x.aliases||[]).some(a=>a.toLowerCase().includes(key)));
   document.getElementById('sealHint').textContent = '找到 '+items.length+' 张章样';
@@ -528,7 +524,6 @@ function mime(ext){
 }
 document.getElementById('sealSearch').onclick = doSealSearch;
 document.getElementById('sealKey').onkeydown = e=>{ if(e.key==='Enter') doSealSearch(); };
-document.getElementById('sealCompany').onchange = doSealSearch;
 document.getElementById('tabInsurance').onclick = ()=>{
   document.getElementById('insurancePage').style.display='block';
   document.getElementById('sealPage').style.display='none';
@@ -540,7 +535,6 @@ document.getElementById('tabSeal').onclick = ()=>{
   document.getElementById('sealPage').style.display='block';
   document.getElementById('tabSeal').classList.add('active');
   document.getElementById('tabInsurance').classList.remove('active');
-  if(!document.getElementById('sealCompany').value && SEALS.length) document.getElementById('sealCompany').value = SEALS[0].company;
   doSealSearch();
 };
 </script>
