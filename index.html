@@ -341,27 +341,67 @@ async function exportWord(){
   }catch(e){ msg.textContent='生成失败：'+e.message; }
   finally{ btn.disabled=false; }
 }
+function blobToBase64(blob){
+  return new Promise((resolve,reject)=>{
+    const fr=new FileReader();
+    fr.onload=()=>resolve(String(fr.result).split(',')[1]);
+    fr.onerror=reject;
+    fr.readAsDataURL(blob);
+  });
+}
+function saveBlob(blob, name){
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download=name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),3000);
+}
+function base64ToBlob(b64, type){
+  const bin=atob(b64); const u8=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
+  return new Blob([u8], {type});
+}
+// 优先用本机 Word 另存为 PDF（排版与 Word 一致）；未启动服务时回退到 html2pdf
 async function exportPdf(){
   if(!selected){ alert('请先选择一条清关单据'); return; }
   const btn = document.getElementById('btnPdf'); btn.disabled=true;
   const msg = document.getElementById('exportMsg'); msg.textContent='正在生成 PDF…';
   try{
     const {blob, stamped} = await buildStampedDocx();
-    const buf = await blob.arrayBuffer();
-    const box = document.createElement('div');
-    box.style.cssText='position:absolute;left:0;top:0;width:794px;background:#fff;font-family:SimSun,serif;font-size:12px;z-index:-1000;';
-    document.body.appendChild(box);
-    await docx.renderAsync(buf, box, null, {className:'docx-pdf'});
-    const styles = Array.from(document.querySelectorAll('style')).map(s=>s.outerHTML).join('');
-    const html = styles + '<div style="width:794px;background:#fff">' + box.innerHTML + '</div>';
-    lastPdf = await html2pdf().set({
-      margin:0, filename:exportBaseName()+'.pdf',
-      image:{type:'jpeg'}, html2canvas:{scale:2,useCORS:true},
-      jsPDF:{unit:'pt', format:'a4', orientation:'portrait'}
-    }).from(html).toPdf().get('pdf');
-    await lastPdf.save(exportBaseName()+'.pdf');
-    box.remove();
-    msg.textContent = stamped ? ('已生成并盖章：'+exportBaseName()+'.pdf') : ('已生成（未盖章）：'+exportBaseName()+'.pdf');
+    const name = exportBaseName()+'.pdf';
+    let done = false;
+    try{
+      msg.textContent='正在用 Word 另存为 PDF…';
+      const docxB64 = await blobToBase64(blob);
+      const res = await fetch('http://127.0.0.1:8765/api/convert-pdf', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({name:exportBaseName()+'.docx', data:docxB64})
+      });
+      const j = await res.json();
+      if(j.ok && j.data){
+        lastPdf = base64ToBlob(j.data, 'application/pdf');
+        saveBlob(lastPdf, name);
+        done = true;
+      }
+    }catch(e){ /* 本机服务不可用，回退 */ }
+    if(!done){
+      msg.textContent='正在用网页方式生成 PDF…';
+      const buf = await blob.arrayBuffer();
+      const box = document.createElement('div');
+      box.style.cssText='position:absolute;left:0;top:0;width:794px;background:#fff;font-family:SimSun,serif;font-size:12px;z-index:-1000;';
+      document.body.appendChild(box);
+      await docx.renderAsync(buf, box, null, {className:'docx-pdf'});
+      const styles = Array.from(document.querySelectorAll('style')).map(s=>s.outerHTML).join('');
+      const html = styles + '<div style="width:794px;background:#fff">' + box.innerHTML + '</div>';
+      const pdf = await html2pdf().set({
+        margin:0, filename:name,
+        image:{type:'jpeg'}, html2canvas:{scale:2,useCORS:true},
+        jsPDF:{unit:'pt', format:'a4', orientation:'portrait'}
+      }).from(html).toPdf().get('pdf');
+      lastPdf = pdf.output('blob');
+      pdf.save(name);
+      box.remove();
+    }
+    msg.textContent = stamped ? ('已生成并盖章：'+name) : ('已生成（未盖章）：'+name);
   }catch(e){ msg.textContent='PDF 生成失败：'+e.message; }
   finally{ btn.disabled=false; }
 }
@@ -369,20 +409,11 @@ async function exportPdf(){
 async function archivePdf(){
   if(!selected){ alert('请先选择一条清关单据'); return; }
   if(!lastPdf){ alert('请先点「导出保险单 PDF」生成文件'); return; }
-  if(location.protocol !== 'http:' || (location.hostname !== '127.0.0.1' && location.hostname !== 'localhost')){
-    alert('归档按钮需要在本机页面使用：\n请运行「启动归档服务.bat」，然后打开 http://127.0.0.1:8765 使用本页。');
-    return;
-  }
   const btn = document.getElementById('btnArchive'); btn.disabled=true;
   const msg = document.getElementById('exportMsg'); msg.textContent='正在归档到共享盘…';
   try{
     const name = exportBaseName()+'.pdf';
-    const base64 = await new Promise((resolve,reject)=>{
-      const fr = new FileReader();
-      fr.onload = ()=>resolve(String(fr.result).split(',')[1]);
-      fr.onerror = reject;
-      fr.readAsDataURL(lastPdf.output('blob'));
-    });
+    const base64 = await blobToBase64(lastPdf);
     const res = await fetch('http://127.0.0.1:8765/api/archive', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({name, data:base64, company:currentCompany, year:String(new Date().getFullYear())})
