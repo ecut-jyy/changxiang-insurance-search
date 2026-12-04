@@ -80,7 +80,6 @@
       <div class="field"><label>目的口岸</label><input id="fDest" style="width:110px"></div>
       <div class="field"><label>单证员</label><input id="fStaff" style="width:90px"></div>
       <div class="field"><label>结汇方式</label><input id="fPayment" style="width:100px"></div>
-      <label class="field" style="display:flex;align-items:center;gap:5px;white-space:nowrap"><input type="checkbox" id="fExact"> 精确匹配</label>
       <button id="btnSearch">查询</button>
       <button id="btnReset" class="ghost">重置</button>
       <span class="hint" id="hint">正在加载数据…</span>
@@ -194,12 +193,11 @@ async function doSearch(){
     staff:document.getElementById('fStaff').value.trim(),
     payment:document.getElementById('fPayment').value.trim()
   };
-  const exact = document.getElementById('fExact').checked;
   if(LIVE_MODE){
     const hint = document.getElementById('hint');
     hint.textContent = '正在查询畅想数据库…';
     try{
-      const params = new URLSearchParams({db:currentCompany, limit:'100000', exact:exact?'1':'0'});
+      const params = new URLSearchParams({db:currentCompany, limit:'100000'});
       Object.keys(q).forEach(k=>{ if(q[k]) params.set(k, q[k]); });
       const res = await fetch('http://127.0.0.1:8765/api/query?'+params.toString());
       const j = await res.json();
@@ -214,10 +212,7 @@ async function doSearch(){
       return;
     }
   }
-  const match = (cell, val)=>{
-    const c = String(cell==null?'':cell), v = String(val||'');
-    return exact ? c === v : c.toLowerCase().includes(v.toLowerCase());
-  };
+  const match = (cell, val)=>String(cell==null?'':cell).toLowerCase().includes(String(val||'').toLowerCase());
   filtered = DATA.rows.filter(r=>{
     if(q.invoice && !match(r[IDX.invoice], q.invoice)) return false;
     if(q.salesman && !match(r[IDX.salesman], q.salesman)) return false;
@@ -499,7 +494,6 @@ document.getElementById('company').onchange = e=>loadCompany(e.target.value);
 document.getElementById('btnSearch').onclick = doSearch;
 document.getElementById('btnReset').onclick = ()=>{
   ['fInvoice','fSalesman','fCustomer','fDate1','fDate2','fDest','fStaff','fPayment'].forEach(id=>document.getElementById(id).value='');
-  document.getElementById('fExact').checked = false;
   doSearch();
 };
 document.getElementById('btnServiceHint').onclick = ()=>{
