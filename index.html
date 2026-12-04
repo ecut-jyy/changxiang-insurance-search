@@ -399,7 +399,7 @@ async function buildStampedDocx(){
   return {blob, stamped};
 }
 function exportBaseName(){
-  return String(selected[IDX.invoice]||'').replace(/[\\/:*?"<>|]/g,'_') + ' 保险申请';
+  return String(selected[IDX.invoice]||'').replace(/[\\/:*?"<>|]/g,'_') + ' 保险申请单';
 }
 async function exportWord(){
   if(!selected){ alert('请先选择一条清关单据'); return; }
