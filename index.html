@@ -80,6 +80,7 @@
       <div class="field"><label>目的口岸</label><input id="fDest" style="width:110px"></div>
       <div class="field"><label>单证员</label><input id="fStaff" style="width:90px"></div>
       <div class="field"><label>结汇方式</label><input id="fPayment" style="width:100px"></div>
+      <label class="field" style="display:flex;align-items:center;gap:5px;white-space:nowrap"><input type="checkbox" id="fExact"> 精确匹配</label>
       <button id="btnSearch">查询</button>
       <button id="btnReset" class="ghost">重置</button>
       <span class="hint" id="hint">正在加载数据…</span>
@@ -193,11 +194,12 @@ async function doSearch(){
     staff:document.getElementById('fStaff').value.trim(),
     payment:document.getElementById('fPayment').value.trim()
   };
+  const exact = document.getElementById('fExact').checked;
   if(LIVE_MODE){
     const hint = document.getElementById('hint');
     hint.textContent = '正在查询畅想数据库…';
     try{
-      const params = new URLSearchParams({db:currentCompany, limit:'100000'});
+      const params = new URLSearchParams({db:currentCompany, limit:'100000', exact:exact?'1':'0'});
       Object.keys(q).forEach(k=>{ if(q[k]) params.set(k, q[k]); });
       const res = await fetch('http://127.0.0.1:8765/api/query?'+params.toString());
       const j = await res.json();
@@ -212,17 +214,20 @@ async function doSearch(){
       return;
     }
   }
+  const match = (cell, val)=>{
+    const c = String(cell==null?'':cell), v = String(val||'');
+    return exact ? c === v : c.toLowerCase().includes(v.toLowerCase());
+  };
   filtered = DATA.rows.filter(r=>{
-    const s = v=>String(v||'').toLowerCase();
-    if(q.invoice && !s(r[IDX.invoice]).includes(q.invoice.toLowerCase())) return false;
-    if(q.salesman && !s(r[IDX.salesman]).includes(q.salesman.toLowerCase())) return false;
-    if(q.customer && !s(r[IDX.customer]).includes(q.customer.toLowerCase())) return false;
+    if(q.invoice && !match(r[IDX.invoice], q.invoice)) return false;
+    if(q.salesman && !match(r[IDX.salesman], q.salesman)) return false;
+    if(q.customer && !match(r[IDX.customer], q.customer)) return false;
     const d = String(r[IDX.date]||'').slice(0,10);
     if(q.d1 && d < q.d1) return false;
     if(q.d2 && d > q.d2) return false;
-    if(q.dest && !s(r[IDX.dest]).includes(q.dest.toLowerCase())) return false;
-    if(q.staff && !s(r[IDX.staff]).includes(q.staff.toLowerCase())) return false;
-    if(q.payment && !s(r[IDX.payment]).includes(q.payment.toLowerCase())) return false;
+    if(q.dest && !match(r[IDX.dest], q.dest)) return false;
+    if(q.staff && !match(r[IDX.staff], q.staff)) return false;
+    if(q.payment && !match(r[IDX.payment], q.payment)) return false;
     return true;
   });
   renderRows();
@@ -494,6 +499,7 @@ document.getElementById('company').onchange = e=>loadCompany(e.target.value);
 document.getElementById('btnSearch').onclick = doSearch;
 document.getElementById('btnReset').onclick = ()=>{
   ['fInvoice','fSalesman','fCustomer','fDate1','fDate2','fDest','fStaff','fPayment'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('fExact').checked = false;
   doSearch();
 };
 document.getElementById('btnServiceHint').onclick = ()=>{
