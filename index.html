@@ -142,16 +142,21 @@ function xmlEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'
 let SEALS = [];
 let lastPdf = null;
 let LOCAL_SERVICE = false;
+let LIVE_MODE = false;
 function checkService(){
   return fetch('http://127.0.0.1:8765/api/status', {cache:'no-store'})
-    .then(r=>r.json()).then(j=>{ LOCAL_SERVICE = !!(j && j.ok); return LOCAL_SERVICE; })
-    .catch(()=>{ LOCAL_SERVICE = false; return false; })
+    .then(r=>r.json()).then(j=>{
+      LOCAL_SERVICE = !!(j && j.ok);
+      LIVE_MODE = LOCAL_SERVICE && !!j.liveQuery;
+      return LIVE_MODE;
+    })
+    .catch(()=>{ LOCAL_SERVICE = false; LIVE_MODE = false; return false; })
     .finally(()=>{
       const bar=document.getElementById('serviceBar');
       bar.style.display = LOCAL_SERVICE ? 'none' : 'block';
     });
 }
-checkService();
+const serviceReady = checkService();
 setInterval(checkService, 10000);
 fetch('data/index.json').then(r=>r.json()).then(list=>{
   const sel = document.getElementById('company'), ssel = document.getElementById('sealCompany');
@@ -159,41 +164,65 @@ fetch('data/index.json').then(r=>r.json()).then(list=>{
     const o=document.createElement('option'); o.value=x.name; o.textContent=x.name; sel.appendChild(o);
     const o2=document.createElement('option'); o2.value=x.name; o2.textContent=x.name; ssel.appendChild(o2);
   });
-  if(list.length) loadCompany(list[0].name);
+  if(list.length) serviceReady.then(()=>loadCompany(list[0].name));
 }).catch(e=>{ document.getElementById('hint').textContent='加载失败：'+e.message; });
 fetch('data/seals.json').then(r=>r.json()).then(d=>{ SEALS=d; }).catch(e=>{ document.getElementById('sealHint').textContent='章样数据加载失败：'+e.message; });
 
 function loadCompany(name){
   currentCompany = name;
-  document.getElementById('hint').textContent = '正在加载 '+name+' …';
-  fetch('data/'+encodeURIComponent(name)+'.json').then(r=>r.json()).then(d=>{
-    DATA = d; filtered = []; selected = null;
-    document.getElementById('detailCard').style.display='none';
-    document.getElementById('hint').textContent = '已加载';
+  document.getElementById('hint').textContent = LIVE_MODE ? ('实时查询 '+name) : ('正在加载 '+name+' …');
+  selected = null;
+  document.getElementById('detailCard').style.display='none';
+  if(LIVE_MODE){
+    DATA = {columns:[], rows:[]};
     doSearch();
-  }).catch(e=>{ document.getElementById('hint').textContent='加载失败：'+e.message; });
+  }else{
+    fetch('data/'+encodeURIComponent(name)+'.json').then(r=>r.json()).then(d=>{
+      DATA = d; filtered = []; doSearch();
+    }).catch(e=>{ document.getElementById('hint').textContent='加载失败：'+e.message; });
+  }
 }
 
-function doSearch(){
+async function doSearch(){
   const q = {
-    invoice:document.getElementById('fInvoice').value.trim().toLowerCase(),
-    salesman:document.getElementById('fSalesman').value.trim().toLowerCase(),
-    customer:document.getElementById('fCustomer').value.trim().toLowerCase(),
+    invoice:document.getElementById('fInvoice').value.trim(),
+    salesman:document.getElementById('fSalesman').value.trim(),
+    customer:document.getElementById('fCustomer').value.trim(),
     d1:document.getElementById('fDate1').value, d2:document.getElementById('fDate2').value,
-    dest:document.getElementById('fDest').value.trim().toLowerCase(),
-    staff:document.getElementById('fStaff').value.trim().toLowerCase(),
-    payment:document.getElementById('fPayment').value.trim().toLowerCase()
+    dest:document.getElementById('fDest').value.trim(),
+    staff:document.getElementById('fStaff').value.trim(),
+    payment:document.getElementById('fPayment').value.trim()
   };
+  if(LIVE_MODE){
+    const hint = document.getElementById('hint');
+    hint.textContent = '正在查询畅想数据库…';
+    try{
+      const params = new URLSearchParams({db:currentCompany, limit:'100000'});
+      Object.keys(q).forEach(k=>{ if(q[k]) params.set(k, q[k]); });
+      const res = await fetch('http://127.0.0.1:8765/api/query?'+params.toString());
+      const j = await res.json();
+      if(!j.ok) throw new Error(j.error||'查询失败');
+      DATA = {columns:j.columns, rows:j.rows};
+      filtered = DATA.rows;
+      hint.textContent = '实时数据';
+      renderRows();
+      return;
+    }catch(e){
+      hint.textContent = '实时查询失败：'+e.message;
+      return;
+    }
+  }
   filtered = DATA.rows.filter(r=>{
-    if(q.invoice && !String(r[IDX.invoice]).toLowerCase().includes(q.invoice)) return false;
-    if(q.salesman && !String(r[IDX.salesman]).toLowerCase().includes(q.salesman)) return false;
-    if(q.customer && !String(r[IDX.customer]).toLowerCase().includes(q.customer)) return false;
+    const s = v=>String(v||'').toLowerCase();
+    if(q.invoice && !s(r[IDX.invoice]).includes(q.invoice.toLowerCase())) return false;
+    if(q.salesman && !s(r[IDX.salesman]).includes(q.salesman.toLowerCase())) return false;
+    if(q.customer && !s(r[IDX.customer]).includes(q.customer.toLowerCase())) return false;
     const d = String(r[IDX.date]||'').slice(0,10);
     if(q.d1 && d < q.d1) return false;
     if(q.d2 && d > q.d2) return false;
-    if(q.dest && !String(r[IDX.dest]).toLowerCase().includes(q.dest)) return false;
-    if(q.staff && !String(r[IDX.staff]).toLowerCase().includes(q.staff)) return false;
-    if(q.payment && !String(r[IDX.payment]).toLowerCase().includes(q.payment)) return false;
+    if(q.dest && !s(r[IDX.dest]).includes(q.dest.toLowerCase())) return false;
+    if(q.staff && !s(r[IDX.staff]).includes(q.staff.toLowerCase())) return false;
+    if(q.payment && !s(r[IDX.payment]).includes(q.payment.toLowerCase())) return false;
     return true;
   });
   renderRows();
