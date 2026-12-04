@@ -156,7 +156,7 @@ setInterval(checkService, 10000);
 fetch('data/index.json').then(r=>r.json()).then(list=>{
   const sel = document.getElementById('company'), ssel = document.getElementById('sealCompany');
   list.forEach(x=>{
-    const o=document.createElement('option'); o.value=x.name; o.textContent=x.name+' ('+x.rows.toLocaleString()+')'; sel.appendChild(o);
+    const o=document.createElement('option'); o.value=x.name; o.textContent=x.name; sel.appendChild(o);
     const o2=document.createElement('option'); o2.value=x.name; o2.textContent=x.name; ssel.appendChild(o2);
   });
   if(list.length) loadCompany(list[0].name);
@@ -169,7 +169,7 @@ function loadCompany(name){
   fetch('data/'+encodeURIComponent(name)+'.json').then(r=>r.json()).then(d=>{
     DATA = d; filtered = []; selected = null;
     document.getElementById('detailCard').style.display='none';
-    document.getElementById('hint').textContent = '共 '+d.rows.length.toLocaleString()+' 条清关单据';
+    document.getElementById('hint').textContent = '已加载';
     doSearch();
   }).catch(e=>{ document.getElementById('hint').textContent='加载失败：'+e.message; });
 }
@@ -199,18 +199,42 @@ function doSearch(){
   renderRows();
 }
 
+let rendered = 0;
+const PAGE = 300;
 function renderRows(){
   const tb = document.getElementById('rows');
-  document.getElementById('status').textContent = '找到 '+filtered.length.toLocaleString()+' 条；表格显示前 200 条，点击行查看明细并导出。';
+  document.getElementById('status').textContent = '';
+  rendered = 0;
+  tb.innerHTML = '';
   if(!filtered.length){ tb.innerHTML='<tr><td colspan="12" class="loading">没有符合条件的记录</td></tr>'; return; }
-  tb.innerHTML = filtered.slice(0,200).map((r,i)=>'<tr data-i="'+i+'">'+
-    '<td>'+(i+1)+'</td><td>'+esc(r[IDX.invoice])+'</td><td>'+esc(r[IDX.salesman])+'</td>'+
-    '<td>'+esc(r[IDX.date])+'</td><td>'+esc(r[IDX.customer])+'</td><td>'+esc(r[IDX.custno])+'</td>'+
-    '<td>'+esc(r[IDX.currency])+'</td><td>'+esc(r[IDX.dest])+'</td><td>'+esc(r[IDX.staff])+'</td>'+
-    '<td>'+esc(r[IDX.payment])+'</td><td>'+esc(r[IDX.shipment])+'</td>'+
-    '<td><button class="ghost exp" data-i="'+i+'">保险单</button></td></tr>').join('');
-  tb.querySelectorAll('tr').forEach(tr=>tr.onclick=()=>showDetail(parseInt(tr.dataset.i)));
-  tb.querySelectorAll('button.exp').forEach(b=>b.onclick=e=>{ e.stopPropagation(); showDetail(parseInt(b.dataset.i)); exportWord(); });
+  appendRows();
+  const box = document.querySelector('.tablebox');
+  box.onscroll = ()=>{
+    if(box.scrollTop + box.clientHeight >= box.scrollHeight - 30) appendRows();
+  };
+}
+function appendRows(){
+  if(rendered >= filtered.length) return;
+  const tb = document.getElementById('rows');
+  const end = Math.min(rendered + PAGE, filtered.length);
+  let html = '';
+  for(let i=rendered; i<end; i++){
+    const r = filtered[i];
+    html += '<tr data-i="'+i+'">'+
+      '<td>'+(i+1)+'</td><td>'+esc(r[IDX.invoice])+'</td><td>'+esc(r[IDX.salesman])+'</td>'+
+      '<td>'+esc(r[IDX.date])+'</td><td>'+esc(r[IDX.customer])+'</td><td>'+esc(r[IDX.custno])+'</td>'+
+      '<td>'+esc(r[IDX.currency])+'</td><td>'+esc(r[IDX.dest])+'</td><td>'+esc(r[IDX.staff])+'</td>'+
+      '<td>'+esc(r[IDX.payment])+'</td><td>'+esc(r[IDX.shipment])+'</td>'+
+      '<td><button class="ghost exp" data-i="'+i+'">保险单</button></td></tr>';
+  }
+  tb.insertAdjacentHTML('beforeend', html);
+  tb.querySelectorAll('tr[data-i="'+rendered+'"], tr[data-i]:not([bound])').forEach(tr=>{
+    tr.setAttribute('bound','1');
+    tr.onclick=()=>showDetail(parseInt(tr.dataset.i));
+    const b=tr.querySelector('button.exp');
+    if(b) b.onclick=e=>{ e.stopPropagation(); showDetail(parseInt(b.dataset.i)); exportWord(); };
+  });
+  rendered = end;
 }
 
 function showDetail(i){
