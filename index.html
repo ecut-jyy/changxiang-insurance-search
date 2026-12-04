@@ -116,7 +116,7 @@
       <div class="field"><label>数据库</label><select id="sealCompany" style="min-width:120px"></select></div>
       <div class="field"><label>章样名称包含</label><input id="sealKey" style="width:220px" placeholder="如：合同章 / 优达 / 报关"></div>
       <button id="sealSearch">查询章样</button>
-      <span class="hint" id="sealHint">章样来自 SealLibrary、报关单据 SealPic、图章管理附件</span>
+      <span class="hint" id="sealHint">章样来自业务模型图章文件夹（全部公司）</span>
     </div>
   </div>
   <div class="card">
@@ -209,24 +209,40 @@ function showDetail(i){
 
 function normSeal(s){
   return String(s==null?'':s).toLowerCase()
+    .replace(/\.(png|jpe?g|bmp|gif)$/i, '')
     .replace(/有限公司|有限责任公司|股份|公司|co\.,limited|co\.,ltd|co\., ltd|ltd\.|inc\.|\s|\u3000|,|\.|\(|\)/g,'');
 }
 function defaultSeal(){
   for(const g of SEALS){
     for(const it of g.items){
-      if(it.name === '义乌市利拉服饰有限公司') return it;
+      if(it.name === '义乌市利拉服饰有限公司' || /优讯进出口有限公司1$/.test(it.name)) return it;
     }
   }
   return null;
 }
+// 优先找蓝色公司签名章（文件名以公司名+数字1结尾），再退回通用匹配
 function findSignatureSeal(name){
-  const s = String(name||'').toLowerCase();
-  const want = s.includes('优讯') || s.includes('union chance') ? '外销合同专用章'
-             : s.includes('利拉') || s.includes('lilla') ? '义乌市利拉服饰有限公司' : '';
-  if(!want) return null;
+  if(!name) return null;
+  const s = String(name).toLowerCase();
+  const key = normSeal(name);
   for(const g of SEALS){
     for(const it of g.items){
-      if(it.name === want) return it;
+      // 蓝色签名章：文件名末尾是「1」且公司名匹配
+      if(/1$/i.test(it.name)){
+        const base = normSeal(it.name.replace(/1$/i, ''));
+        if(key && base && (key===base || key.includes(base) || base.includes(key))) return it;
+        if((it.aliases||[]).some(a=>{const n=normSeal(a);return n && (key===n||key.includes(n)||n.includes(key));})) return it;
+      }
+    }
+  }
+  // 退回：按公司名/别名匹配任意章样
+  for(const g of SEALS){
+    for(const it of g.items){
+      const names=[it.name].concat(it.aliases||[]);
+      for(const raw of names){
+        const n=normSeal(raw);
+        if(n && key && (key===n || key.includes(n) || n.includes(key))) return it;
+      }
     }
   }
   return null;
@@ -402,8 +418,10 @@ function doSealSearch(){
   const key = document.getElementById('sealKey').value.trim().toLowerCase();
   const box = document.getElementById('sealResults');
   if(!SEALS.length){ box.innerHTML='<div class="loading">章样数据尚未加载完成</div>'; return; }
-  const group = SEALS.find(x=>x.company===company);
-  const items = (group ? group.items : []).filter(x=>!key || x.name.toLowerCase().includes(key) || x.source.toLowerCase().includes(key));
+  const all = SEALS.find(x=>x.company==='全部公司');
+  let items = all ? all.items.slice() : [SEALS.find(x=>x.company===company)].filter(Boolean).flatMap(g=>g.items);
+  items = items.filter(x=>!key || x.name.toLowerCase().includes(key) || x.source.toLowerCase().includes(key)
+    || String(x.company||'').toLowerCase().includes(key) || (x.aliases||[]).some(a=>a.toLowerCase().includes(key)));
   document.getElementById('sealHint').textContent = '找到 '+items.length+' 张章样';
   if(!items.length){ box.innerHTML='<div class="loading">没有找到符合条件的章样</div>'; return; }
   box.innerHTML = items.map((x,i)=>{
